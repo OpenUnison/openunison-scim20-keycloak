@@ -1,0 +1,70 @@
+network:
+  openunison_host: "scim.192-168-2-132.nip.io"
+  session_inactivity_timeout_seconds: 900
+  force_redirect_to_tls: false
+  createIngressCertificate: true
+  ingress_type: traefik
+  ingress_annotations: {}
+
+cert_template:
+  ou: "Kubernetes"
+  o: "MyOrg"
+  l: "My Cluster"
+  st: "State of Cluster"
+  c: "MyCountry"
+
+
+
+myvd_config_path: "WEB-INF/myvd.conf"
+k8s_cluster_name: scim-gateway
+enable_impersonation: false
+headlamp:
+  enabled: false
+
+trusted_certs: []
+
+services:
+  liveness_probe:
+  - /usr/local/openunison/bin/check_alive.sh
+  - "https://127.0.0.1:8443/check_alive"
+  - "issuer"
+  - "https://127.0.0.1:8443/check_alive"
+  - "alive"
+  readiness_probe:
+  - /usr/local/openunison/bin/check_alive.sh
+  - "https://127.0.0.1:8443/check_alive"
+  - "issuer"
+  - "https://127.0.0.1:8443/check_alive"
+  - "alive"
+  
+openunison:
+  replicas: 1
+  non_secret_data:
+    K8S_DB_SSO: oidc
+    PROMETHEUS_SERVICE_ACCOUNT: system:serviceaccount:monitoring:prometheus-k8s
+    SHOW_PORTAL_ORGS: "false"
+  secrets: []
+  enable_provisioning: false
+  use_standard_jit_workflow: true
+  enable_portal: false
+  enable_pre_check: false
+
+
+# update for your environment
+
+# the database connection information
+mysql:
+  url: jdbc:mysql://mysql.qadbs.tremolo.dev/scimapp
+  user: root
+
+# keycloak connection information
+keycloak:
+  auth_realm: https://kcx.qalab.tremolo.dev/realms/master
+  user_realm: https://kcx.qalab.tremolo.dev/admin/realms/scimapp
+  user: admin
+  client_id: admin-cli
+  grant_type: password
+
+# the issuer of your API server
+kubernetes:
+  issuer: "https://192.168.2.132:6443"

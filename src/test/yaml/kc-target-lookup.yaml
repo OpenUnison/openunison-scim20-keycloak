@@ -1,0 +1,177 @@
+apiVersion: openunison.tremolo.io/v1
+kind: Target
+metadata:
+  name: keycloak
+  namespace: openunison
+spec:
+  className: com.tremolosecurity.provisioning.core.providers.JavaScriptTarget
+  params:
+    - name: authRealm
+      value: "#[authRealm]"
+    - name: userRealm
+      value: "#[userRealm]"
+    - name: user
+      value: "#[user]"
+    - name: clientid
+      value: "#[clientid]"
+    - name: grantType
+      value: "#[grantType]"
+    - name: requireAllFunctions
+      value: "false"
+    - name: enableUserLookups
+      value: "true"
+    - name: javaScript
+      value: |-
+        System = Java.type("java.lang.System");
+        HttpClient = Java.type("java.net.http.HttpClient");
+        HttpRequest = Java.type("java.net.http.HttpRequest");
+        URI = Java.type("java.net.URI");
+        String = Java.type("java.lang.String");
+        HttpResponse = Java.type("java.net.http.HttpResponse");
+        User = Java.type("com.tremolosecurity.provisioning.core.User");
+        Group = Java.type("com.tremolosecurity.provisioning.core.Group");
+        Attribute = Java.type("com.tremolosecurity.saml.Attribute");
+        HashSet = Java.type("java.util.HashSet");
+        HashMap = Java.type("java.util.HashMap");
+        ProvisioningUtil = Java.type("com.tremolosecurity.provisioning.core.ProvisioningUtil");
+        ArrayList = Java.type("java.util.ArrayList");
+        Filter = Java.type("net.sourceforge.myvd.types.Filter");
+        GlobalEntries = Java.type("com.tremolosecurity.server.GlobalEntries");
+        URLEncoder = Java.type("java.net.URLEncoder");
+        BasicDB = Java.type("com.tremolosecurity.provisioning.core.providers.BasicDB");
+        StringBuffer = Java.type("java.lang.StringBuffer");
+        JSUtils = Java.type("com.tremolosecurity.util.JSUtils");
+        
+        // initialize our target
+        function init(cfg, cfgMgr, name) {
+          state.put("authRealm",cfg.get("authRealm").getValues().get(0));
+          state.put("userRealm",cfg.get("userRealm").getValues().get(0));
+          state.put("user",cfg.get("user").getValues().get(0));
+          state.put("grantType",cfg.get("grantType").getValues().get(0));
+          state.put("password",cfg.get("password").getValues().get(0));
+          state.put("clientid",cfg.get("clientid").getValues().get(0));
+        
+          
+        
+        }
+
+        // load a keycloak access token
+        function getAccessToken() {
+
+          http = HttpClient.newBuilder().build();       
+          authTokenRequest = HttpRequest.newBuilder()
+                              .uri(URI.create(String.format("%s/protocol/openid-connect/token", state.get("authRealm"))))
+                              .header("Content-Type", "application/x-www-form-urlencoded")
+                              .POST(JSUtils.formEncode("client_id=%s&username=%s&password=%s&grant_type=%s",
+                                      state.get("clientid"),
+                                      state.get("user"),
+                                      state.get("password"),
+                                      state.get("grantType")))
+                              .build();
+
+          response = http.send(authTokenRequest, HttpResponse.BodyHandlers.ofString());
+
+          if (response.statusCode() != 200) {
+              System.out.println(String.format("Could not get token from %s: %s/%s", state.get("authRealm"), response.statusCode(), response.body()));
+              return null;
+          } else {
+              root = JSON.parse(response.body());
+              return root["access_token"];
+          }
+
+
+
+
+        }
+        
+        
+        
+        function generateUser(userJson,attributes) {
+          const user = new User(userJson.username);
+    
+          attributes.forEach(attrName => {
+            if (userJson[attrName] != null) {
+              user.getAttribs().put(attrName,new Attribute(attrName,userJson[attrName]));
+            }
+          });
+        
+          // get groups from the app db
+          var sql = GlobalEntries.getGlobalEntries().getConfigManager().getProvisioningEngine().getTarget("appdb").getProvider();
+          userFromSql = sql.findUser(userJson.username,attributes,new HashMap());
+          if (userFromSql != null) {
+            user.getGroups().addAll(userFromSql.getGroups());
+          }
+    
+          return user;
+        }
+        
+        function lookupUserInKeycloak(uri,attributes) {
+          const token = getAccessToken();
+        
+          http = HttpClient.newBuilder().build();
+          userLookupRequest = HttpRequest.newBuilder()
+                              .uri(uri)
+                              .header("Content-Type","application/json")
+                              .header("Authorization", "Bearer " + token)
+                              .GET()
+                              .build();
+        
+          response = http.send(userLookupRequest,HttpResponse.BodyHandlers.ofString());
+          System.out.println(response.statusCode());
+          
+          if (response.statusCode() != 200) {
+            return null;
+          } else {
+            System.out.println(response.body());
+            results = JSON.parse(response.body());
+            if (Array.isArray(results)) {
+              if (results.length == 0) {
+                return null;
+              } else {
+                return generateUser(results[0],attributes);
+              }
+            } else {
+              return generateUser(results,attributes);
+            }
+          }
+        }
+        
+        
+        
+        //search for a user based on their login id
+        function findUser(userID, attributes, request) {
+          
+          
+          uri = URI.create(String.format("%s/users?username=%s", state.get("userRealm"), URLEncoder.encode(userID)));
+          System.out.println(uri);
+          
+          return lookupUserInKeycloak(uri,attributes);
+          
+          
+        }
+        
+        
+        
+
+
+  secretParams:
+    - name: password
+      secretName: orchestra-secrets-source
+      secretKey: kcpassword
+  targetAttributes:
+    - name: username
+      source: username
+      sourceType: user
+    - name: id
+      source: id
+      sourceType: user
+    - name: firstName
+      source: firstName
+      sourceType: user
+    - name: lastName
+      source: lastName
+      sourceType: user
+    - name: email
+      source: email
+      sourceType: user
+

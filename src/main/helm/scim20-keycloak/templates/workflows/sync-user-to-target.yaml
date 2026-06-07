@@ -1,0 +1,59 @@
+---
+apiVersion: openunison.tremolo.io/v1
+kind: Workflow
+metadata:
+  name: sync-user-to-target-{{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  description: update user
+  inList: false
+  label: update user
+  orgId: internal-does-not-exist
+  tasks: |-
+    - taskType: customTask
+      className: com.tremolosecurity.provisioning.customTasks.PrintUserInfo
+      params:
+        message: enter workflow
+
+    - taskType: provision
+      sync: true
+      target: "keycloak"
+      attributes:
+      - username
+      - firstName
+      - lastName
+      - email
+
+    - taskType: mapping
+      strict: true
+      map:
+      - targetAttributeName: username
+        targetAttributeSource: username
+        sourceType: user
+
+      - targetAttributeName: firstname
+        targetAttributeSource: firstName
+        sourceType: user
+
+      - targetAttributeName: lastname
+        targetAttributeSource: lastName
+        sourceType: user
+
+      - targetAttributeName: email
+        targetAttributeSource: email
+        sourceType: user
+
+      onSuccess:
+      - taskType: customTask
+        className: com.tremolosecurity.provisioning.customTasks.PrintUserInfo
+        params:
+          message: pre-db
+
+      - taskType: provision
+        sync: true
+        target: "appdb"
+        attributes:
+        - username
+        - firstname
+        - lastname
+        - email

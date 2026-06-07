@@ -1,0 +1,8 @@
+apiVersion: v2
+name: scim20-keycloak
+description: Deploys OpenUnison manifests for a SCIM 2.0 Gateway for KeyCloak
+
+type: application
+
+version: 0.1.0
+appVersion: "1.0.47"

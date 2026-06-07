@@ -1,0 +1,63 @@
+apiVersion: openunison.tremolo.io/v1
+kind: Target
+metadata:
+  name: appdb
+  namespace: {{ .Release.Namespace }}
+spec:
+  className: com.tremolosecurity.provisioning.core.providers.BasicDB
+  params:
+    - name: driver
+      value: com.mysql.jdbc.Driver
+    - name: url
+      value: "{{ .Values.mysql.url }}"
+    - name: user
+      value: "{{ .Values.mysql.user }}"
+    - name: maxCons
+      value: "10"
+    - name: maxIdleCons
+      value: "10"
+    - name: validationQuery
+      value: "SELECT 1"
+    - name: userTable
+      value: users
+    - name: userPrimaryKey
+      value: id
+    - name: userName
+      value: username
+    - name: groupMode
+      value: ManyToMany
+    - name: groupTable
+      value: xgroups
+    - name: groupName
+      value: name
+    - name: groupUserKey
+      value: userid
+    - name: groupLinkTableName
+      value: usergroups
+    - name: groupGroupKey
+      value: groupid
+    - name: groupPrimaryKey
+      value: id
+    - name: userSQL
+      value: ""
+    - name: groupSQL
+      value: ""
+    - name: customProvider
+      value: ""
+  secretParams:
+  - name: password
+    secretName: orchestra-secrets-source
+    secretKey: mysqlPassword
+  targetAttributes:
+    - name: username
+      source: username
+      sourceType: user
+    - name: email
+      source: email
+      sourceType: user
+    - name: firstname
+      source: firstname
+      sourceType: user
+    - name: lastname
+      source: lastname
+      sourceType: user

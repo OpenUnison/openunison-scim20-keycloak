@@ -1,0 +1,91 @@
+---
+apiVersion: openunison.tremolo.io/v2
+kind: Application
+metadata:
+  labels:
+    app.kubernetes.io/component: openunison-applications
+    app.kubernetes.io/instance: openunison-orchestra-login-portal
+    app.kubernetes.io/name: openunison
+    app.kubernetes.io/part-of: openunison
+  name: scim-keycloak-{{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  azTimeoutMillis: 3000
+  cookieConfig:
+    cookiesEnabled: true
+    domain: '#[OU_HOST]'
+    httpOnly: true
+    keyAlias: session-unison
+    logoutURI: /logout
+    scope: -1
+    secure: true
+    sessionCookieName: tremolosession
+    timeout: 900
+  isApp: true
+  urls:
+  - azRules:
+    - constraint: "(objectClass=*)"
+      scope: filter
+    filterChain:
+    - className: com.tremolosecurity.proxy.filters.SetupSyncTLSKeys
+      params:
+        target: "k8s"
+        ns: "#[K8S_OPENUNISON_NS:openunison]"
+    - className: com.tremolosecurity.proxy.filters.SetupSyncJs
+      params:
+        target: "k8s"
+        ns: "#[K8S_OPENUNISON_NS:openunison]"
+    - className: com.tremolosecurity.proxy.filters.scim.Scim
+      params:
+        uidAttributeName: userName
+        idAttributeName: id
+        lookupAttributeName: username
+        workflowName: sync-user-to-target-{{ .Release.Name }}
+        deleteUserWorkflowName: delete-from-target-{{ .Release.Name }}
+        groupWorkflow: target-group-membership-{{ .Release.Name }}
+        groupDeleteWorkflow: notinuse
+        groupLookupAttributeName: name
+        groupIdName: name
+        groupDisplayName: name
+        groupMemberAttributeName: member
+
+        lookupFromLDAP: "false"
+        lookupTarget: "keycloak"
+
+        scim2tremolo:
+          - username
+          - email
+          - firstName
+          - lastName
+          
+        scim2tremolo.username.source: userName
+        scim2tremolo.username.sourceType: user
+        scim2tremolo.email.source: com.tremolosecurity.mappers.JsonPathMapping|emails,$[*].value
+        scim2tremolo.email.sourceType: custom
+        scim2tremolo.firstName.source: com.tremolosecurity.mappers.JsonPathMapping|name,$.givenName
+        scim2tremolo.firstName.sourceType: custom
+        scim2tremolo.lastName.source: com.tremolosecurity.mappers.JsonPathMapping|name,$.familyName
+        scim2tremolo.lastName.sourceType: custom
+        
+
+        searchBase: ou=GenericLDAP,o=Tremolo
+
+        tremolo2scim:
+          - userName
+          - emails
+          - name
+        
+        tremolo2scim.userName.source: username
+        tremolo2scim.userName.sourceType: user
+        tremolo2scim.emails.source: com.tremolosecurity.mappers.CompositeNoReturn|W3sidHlwZSI6IndvcmsiLCJwcmltYXJ5Ijp0cnVlLCJ2YWx1ZSI6IiR7ZW1haWx9In1d
+        tremolo2scim.emails.sourceType: custom
+        tremolo2scim.name.source: "{\"givenName\": \"${firstName}\", \"familyName\" : \"${lastName}\"}"
+        tremolo2scim.name.sourceType: composite
+        
+
+        userFilterScim2Ldap: emails.value=mail
+    hosts:
+    - '#[OU_HOST]'
+    authChain: gw-k8s-{{ .Release.Name }}
+    results: {}
+    uri: /api/scim/{{ .Release.Name }}

@@ -1,0 +1,417 @@
+apiVersion: openunison.tremolo.io/v1
+kind: Target
+metadata:
+  name: keycloak
+  namespace: {{ .Release.Namespace }}
+spec:
+  className: com.tremolosecurity.provisioning.core.providers.JavaScriptTarget
+  params:
+    - name: authRealm
+      value: "{{ .Values.keycloak.auth_realm }}"
+    - name: userRealm
+      value: "{{ .Values.keycloak.user_realm }}"
+    - name: user
+      value: "{{ .Values.keycloak.user }}"
+    - name: clientid
+      value: "{{ .Values.keycloak.client_id }}"
+    - name: grantType
+      value: "{{ .Values.keycloak.grant_type }}"
+    - name: requireAllFunctions
+      value: "true"
+    - name: enableUserLookups
+      value: "true"
+    - name: includeJs
+      value: "kcfunctions"
+    - name: javaScript
+      value: |-
+        System = Java.type("java.lang.System");
+        HttpClient = Java.type("java.net.http.HttpClient");
+        HttpRequest = Java.type("java.net.http.HttpRequest");
+        URI = Java.type("java.net.URI");
+        String = Java.type("java.lang.String");
+        HttpResponse = Java.type("java.net.http.HttpResponse");
+        User = Java.type("com.tremolosecurity.provisioning.core.User");
+        Group = Java.type("com.tremolosecurity.provisioning.core.Group");
+        Attribute = Java.type("com.tremolosecurity.saml.Attribute");
+        HashSet = Java.type("java.util.HashSet");
+        HashMap = Java.type("java.util.HashMap");
+        ProvisioningUtil = Java.type("com.tremolosecurity.provisioning.core.ProvisioningUtil");
+        ArrayList = Java.type("java.util.ArrayList");
+        Filter = Java.type("net.sourceforge.myvd.types.Filter");
+        GlobalEntries = Java.type("com.tremolosecurity.server.GlobalEntries");
+        URLEncoder = Java.type("java.net.URLEncoder");
+        BasicDB = Java.type("com.tremolosecurity.provisioning.core.providers.BasicDB");
+        StringBuffer = Java.type("java.lang.StringBuffer");
+        JSUtils = Java.type("com.tremolosecurity.util.JSUtils");
+        
+        // initialize our target
+        function init(cfg, cfgMgr, name) {
+          state.put("authRealm",cfg.get("authRealm").getValues().get(0));
+          state.put("userRealm",cfg.get("userRealm").getValues().get(0));
+          state.put("user",cfg.get("user").getValues().get(0));
+          state.put("grantType",cfg.get("grantType").getValues().get(0));
+          state.put("password",cfg.get("password").getValues().get(0));
+          state.put("clientid",cfg.get("clientid").getValues().get(0));
+        
+          
+        
+        }
+        
+        
+        
+        
+        
+        function searchUsers(ldapFilter) {
+          attributes = new HashSet();
+          attributes.add("id");
+          attributes.add("username");
+          attributes.add("firstName");
+          attributes.add("email");
+          attributes.add("lastName");
+        
+          const searchRes = new ArrayList();
+          filter = new Filter(ldapFilter);
+          ids = filter.listNodes("id");
+          System.out.println(ids);
+          if (ids.size() > 0) {
+            if (ids.get(0) == "(id=*)") {
+              // return all users
+              searchRes.addAll(searchUsersInKeycloak(URI.create(state.get("userRealm") + "/users"),attributes));
+            } else {
+              ids.forEach(idsearch => {
+                idfilter = new Filter(idsearch);
+                id = idfilter.getRoot().getValue();
+                founduser = lookupUserById(id);
+                if (founduser != null) {
+                  searchRes.add(founduser);
+                }
+              });
+            }
+          } 
+        
+          
+          
+          System.out.println(searchRes);
+          
+          return searchRes;
+        }
+        
+        //search for a user based on their login id
+        function findUser(userID, attributes, request) {
+          
+          
+          uri = URI.create(String.format("%s/users?username=%s", state.get("userRealm"), URLEncoder.encode(userID)));
+          System.out.println(uri);
+          
+          return lookupUserInKeycloak(uri,attributes);
+          
+          
+        }
+        
+        function lookupUserByLogin(login) {
+          attributes = new HashSet();
+          attributes.add("id");
+          attributes.add("username");
+          attributes.add("firstName");
+          attributes.add("email");
+          attributes.add("lastName");
+        
+          return findUser(login,attributes, new HashMap());
+  
+        }
+        
+        function lookupUserById(id) {
+          attributes = new HashSet();
+          attributes.add("id");
+          attributes.add("username");
+          attributes.add("firstName");
+          attributes.add("email");
+          attributes.add("lastName");
+        
+          uri = URI.create(String.format("%s/users/%s", state.get("userRealm"), URLEncoder.encode(id)));
+          System.out.println(uri);
+        
+          return lookupUserInKeycloak(uri,attributes);
+        
+        }
+        
+        function createUser(user,attributes,request) {
+          const userToCreate = {
+            "username": user.getAttribs().get("username").getValues().get(0),
+            "firstName": user.getAttribs().get("firstName").getValues().get(0),
+            "lastName": user.getAttribs().get("lastName").getValues().get(0),
+            "email": user.getAttribs().get("email").getValues().get(0),
+            "enabled": true,
+            "emailVerified": true
+          };
+        
+          const payload = JSON.stringify(userToCreate);
+          const token = getAccessToken();
+        
+          http = HttpClient.newBuilder().build();
+          authTokenRequest = HttpRequest.newBuilder()
+                              .uri(URI.create(String.format("%s/users", state.get("userRealm"))))
+                              .header("Content-Type", "application/json")
+                              .header("Authorization", "Bearer " + token)
+                              .POST(HttpRequest.BodyPublishers.ofString(payload))
+                              .build();
+        
+          response = http.send(authTokenRequest, HttpResponse.BodyHandlers.ofString());
+        
+          if (response.statusCode() != 200) {
+              System.out.println(String.format("Could not get create user %s: %s/%s", state.get("userRealm"), response.statusCode(), response.body()));
+              
+          } 
+        
+          approvalID = 0;
+          if (request.containsKey("APPROVAL_ID")) {
+            approvalID = request.get("APPROVAL_ID");
+          }
+            
+          workflow = request.get("WORKFLOW");
+        
+          cfgMgr = state.get("cfgMgr");
+          name = state.get("name");
+          cfgMgr.getProvisioningEngine().logAction(name,true, ProvisioningUtil.ActionType.Add,  approvalID, workflow, "username", user.getUserID());
+          cfgMgr.getProvisioningEngine().logAction(name,false, ProvisioningUtil.ActionType.Add,  approvalID, workflow, "firstName", user.getAttribs().get("firstName").getValues().get(0));
+          cfgMgr.getProvisioningEngine().logAction(name,false, ProvisioningUtil.ActionType.Add,  approvalID, workflow, "lastName", user.getAttribs().get("lastName").getValues().get(0));
+          cfgMgr.getProvisioningEngine().logAction(name,false, ProvisioningUtil.ActionType.Add,  approvalID, workflow, "email", user.getAttribs().get("email").getValues().get(0));
+          
+        
+        
+        
+          
+        }
+        
+        function deleteUser(user,request) {
+          id = "";
+          if (user.getAttribs().get("id") == null) {
+            attributes = new HashSet();
+            attributes.add("id");
+            fromkc = findUser(user,attributes,request);
+            id = fromkc.getAttribs().get("id").getValues().get(0);
+          } else {
+            id = user.getAttribs().get("id").getValues().get(0);
+          }
+        
+          const token = getAccessToken();
+        
+          http = HttpClient.newBuilder().build();
+          authTokenRequest = HttpRequest.newBuilder()
+                              .uri(URI.create(String.format("%s/users/%s", state.get("userRealm"),id)))
+                              .header("Content-Type", "application/json")
+                              .header("Authorization", "Bearer " + token)
+                              .DELETE()
+                              .build();
+        
+          response = http.send(authTokenRequest, HttpResponse.BodyHandlers.ofString());
+        
+          if (response.statusCode() < 200 || response.statusCode() >= 300) {
+              System.out.println(String.format("Could not get delete user %s: %s/%s", state.get("userRealm"), response.statusCode(), response.body()));
+              return;
+          } 
+        
+          approvalID = 0;
+          if (request.containsKey("APPROVAL_ID")) {
+            approvalID = request.get("APPROVAL_ID");
+          }
+        
+          workflow = request.get("WORKFLOW");
+        
+          cfgMgr = state.get("cfgMgr");
+          name = state.get("name");
+          cfgMgr.getProvisioningEngine().logAction(name,true, ProvisioningUtil.ActionType.Delete,  approvalID, workflow, "username", user.getUserID());
+        }
+        
+        function syncUser(user,addOnly,attributes,request) {
+          fromkc = findUser(user.getUserID(),attributes,request);
+          if (fromkc == null) {
+            createUser(user,attributes,request);
+            return;
+          }
+        
+          userToUpdate = {};
+          
+          // check for changes
+          attributes.forEach(attrName => {
+            attrFromUser = user.getAttribs().get(attrName);
+            attrFromKC = fromkc.getAttribs().get(attrName);
+        
+            
+        
+        
+            if (attrFromUser != null && attrFromKC != null && attrFromUser.getValues().get(0) != attrFromKC.getValues().get(0) ) {
+              // values different, add to payload
+              userToUpdate[attrName] = attrFromUser.getValues().get(0);
+            } else if (attrFromUser == null && attrFromKC != null && !addOnly) {
+              // remove the attribute
+              userToUpdate[attrName] = "";
+            } else if (attrFromUser != null && attrFromKC == null) {
+              // add the attribute
+              userToUpdate[attrName] = attrFromUser.getValues().get(0);
+            }
+          });
+        
+          const payload = JSON.stringify(userToUpdate);
+          System.out.println("PAYLOAD:" + payload);
+          const token = getAccessToken();
+        
+          http = HttpClient.newBuilder().build();
+          authTokenRequest = HttpRequest.newBuilder()
+                              .uri(URI.create(String.format("%s/users/%s", state.get("userRealm"),fromkc.getAttribs().get("id").getValues().get(0) )))
+                              .header("Content-Type", "application/json")
+                              .header("Authorization", "Bearer " + token)
+                              .PUT(HttpRequest.BodyPublishers.ofString(payload))
+                              .build();
+        
+          response = http.send(authTokenRequest, HttpResponse.BodyHandlers.ofString());
+        
+          if (response.statusCode() < 200 || response.statusCode() >= 300) {
+              System.out.println(String.format("Could not update user %s: %s/%s", state.get("userRealm"), response.statusCode(), response.body()));
+        
+          } 
+        
+          approvalID = 0;
+          if (request.containsKey("APPROVAL_ID")) {
+            approvalID = request.get("APPROVAL_ID");
+          }
+        
+          workflow = request.get("WORKFLOW");
+        
+          cfgMgr = state.get("cfgMgr");
+          name = state.get("name");
+        
+          Object.entries(userToUpdate).forEach(([key,val]) => {
+            
+            if (val == "") {
+              cfgMgr.getProvisioningEngine().logAction(name,false, ProvisioningUtil.ActionType.Delete,  approvalID, workflow, key, "");
+            } else {
+              cfgMgr.getProvisioningEngine().logAction(name,false, ProvisioningUtil.ActionType.Replace,  approvalID, workflow, key, val);
+            }
+        
+          });
+        
+          
+          
+          
+        }
+        
+        function isGroupMembersUniqueIds() {
+          return true;
+        }
+        
+        function isUniqueIdTremoloId() {
+          return false;
+        }
+        
+        function isGroupIdUniqueId() {
+          return true;
+        }
+        
+        function lookupGroupById(id) {
+          var appdb = GlobalEntries.getGlobalEntries().getConfigManager().getProvisioningEngine().getTarget("appdb").getProvider();
+          var sql;
+        
+          try {
+            sql = appdb.getDS().getConnection();
+            var ps = sql.prepareStatement("select id from xgroups where name=?");
+            ps.setString(1,id);
+            var rs = ps.executeQuery();
+            if (! rs.next()) {
+              return null;
+            }
+            
+            ps = sql.prepareStatement("select users.username from users inner join usergroups on users.id=usergroups.userid inner join xgroups on xgroups.id=usergroups.groupid where xgroups.name=?");
+            ps.setString(1,id);
+            rs = ps.executeQuery();
+            var retgroup = new Group(id,null,id);
+            while (rs.next()) {
+              const username = rs.getString("username");
+              const user = lookupUserByLogin(username);
+              retgroup.getMembers().add(user.getAttribs().get("id").getValues().get(0));
+            }
+          } finally {
+            if (sql != null) {
+              sql.close();
+            }
+        
+          } 
+        
+            
+          
+          return retgroup;
+          
+        }
+        
+        function lookupGroupByName(name) {
+          return lookupGroupById(name);
+        }
+        
+        function shutdown() {
+        
+        }
+        
+        function searchGroups(ldapFilter) {
+          const vals = new ArrayList();
+          const sqlWhere = new StringBuffer();
+          BasicDB.stringFilter(new Filter(ldapFilter).getRoot(),sqlWhere,vals);
+          System.out.println(sqlWhere + "/" + vals);
+          
+          var appdb = GlobalEntries.getGlobalEntries().getConfigManager().getProvisioningEngine().getTarget("appdb").getProvider();
+          var sql;
+        
+          const searchRes = new ArrayList();
+        
+          try {
+            sql = appdb.getDS().getConnection();
+            const psx = sql.prepareStatement("select name from xgroups left outer join usergroups on usergroups.groupid=xgroups.id left outer join users on usergroups.userid=users.id where " + sqlWhere.toString() + " group by name");
+            for (var i=0;i<vals.size();i++) {
+              nvp = vals.get(i);
+              var val = nvp.getValue();
+              if (nvp.getName() == "username") {
+                user = lookupUserById(val);
+                val = user.getUserID();
+              } 
+              psx.setObject(i+1,val);
+            }
+            const rsx = psx.executeQuery();
+            while (rsx.next()) {
+              searchRes.add(lookupGroupById(rsx.getString("name")));
+            }
+          } finally {
+            if (sql != null) {
+              sql.close();
+            }
+        
+          } 
+          
+          return searchRes;
+        }
+        
+        function setUserPassword(x,y) {
+        
+        }
+        
+
+
+  secretParams:
+    - name: password
+      secretName: orchestra-secrets-source
+      secretKey: kcpassword
+  targetAttributes:
+    - name: username
+      source: username
+      sourceType: user
+    - name: id
+      source: id
+      sourceType: user
+    - name: firstName
+      source: firstName
+      sourceType: user
+    - name: lastName
+      source: lastName
+      sourceType: user
+    - name: email
+      source: email
+      sourceType: user
+
